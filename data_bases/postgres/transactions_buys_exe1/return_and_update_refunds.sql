@@ -1,43 +1,41 @@
 SET search_path TO transactions_buys_exe1;
 
-CREATE TABLE IF NOT EXISTS products (
-	product_id INTEGER PRIMARY KEY,
-	name VARCHAR(100),
-	price DECIMAL(10, 2),
-	amount_in_stock INTEGER DEFAULT NULL
-);
+DO $$
+DECLARE
+    v_bill_id INTEGER := 1;
+    item RECORD;
+BEGIN
+    -- 1. Verificar que la factura existe
+    IF NOT EXISTS (
+        SELECT 1 FROM bills WHERE bill_id = v_bill_id
+    ) THEN
+        RAISE EXCEPTION 'Bill is not available %', v_bill_id;
+    END IF;
 
-CREATE TABLE IF NOT EXISTS users (
-	user_id INTEGER PRIMARY KEY,
-	name VARCHAR (100),
-	user_email VARCHAR(100) NOT NULL
-);
+    -- 1.1 Verificar que no esté ya retornada
+    IF EXISTS (
+        SELECT 1 FROM bills 
+        WHERE bill_id = v_bill_id AND status = 'Returned'
+    ) THEN
+        RAISE EXCEPTION 'Bill % is already returned', v_bill_id;
+    END IF;
 
-CREATE TABLE IF NOT EXISTS bills (
-	bill_id INTEGER PRIMARY KEY,
-	purchease_date DATE NOT NULL,
-	status VARCHAR(20) DEFAULT 'Completed',
-	total_amount DECIMAL(100, 1) NOT NULL,
-	user_id INTEGER NOT NULL REFERENCES users(user_id)
-);
+    -- 2. Devolver el stock
+    FOR item IN 
+        SELECT product_id, quantity 
+        FROM bill_items 
+        WHERE bill_id = v_bill_id
+    LOOP
+        UPDATE products
+        SET amount_in_stock = amount_in_stock + item.quantity
+        WHERE product_id = item.product_id;
+    END LOOP;
 
-CREATE TABLE IF NOT EXISTS bill_items (
-    bill_item_id SERIAL PRIMARY KEY,
-    bill_id INTEGER REFERENCES bills(bill_id),
-    product_id INTEGER REFERENCES products(product_id),
-    quantity INTEGER NOT NULL CHECK (quantity > 0)
-);
+    -- 3. Marcar la factura como Retornada
+    UPDATE bills
+    SET status = 'Returned'
+    WHERE bill_id = v_bill_id;
 
---ALTER TABLE bills DROP COLUMN user_name;
-
---ALTER TABLE bills 
---ADD COLUMN user_id INTEGER NOT NULL REFERENCES users(user_id);
-
---ALTER TABLE bills
---ALTER COLUMN bill_id ADD GENERATED ALWAYS AS IDENTITY;
-
-ALTER TABLE bills DROP COLUMN IF EXISTS user_name;
-
-ALTER TABLE bills ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(user_id);
-
-ALTER TABLE bills ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'Completed';
+    RAISE NOTICE 'Returned amount and stock was updated. Bill id: %', v_bill_id;
+END;
+$$;
