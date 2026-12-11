@@ -1,9 +1,8 @@
 SET search_path TO transactions_buys_exe1;
-SHOW search_path;
 
 DO $$
 DECLARE
-    v_bill_id INTEGER := 1;   -- Factura que se va a devolver
+    v_bill_id INTEGER := 1;
     item RECORD;
 BEGIN
     -- 1. Verificar que la factura existe
@@ -13,7 +12,15 @@ BEGIN
         RAISE EXCEPTION 'Bill is not available %', v_bill_id;
     END IF;
 
-    -- 2. Devolver el stock de cada producto de esa factura
+    -- 1.1 Verificar que no esté ya retornada
+    IF EXISTS (
+        SELECT 1 FROM bills 
+        WHERE bill_id = v_bill_id AND status = 'Returned'
+    ) THEN
+        RAISE EXCEPTION 'Bill % is already returned', v_bill_id;
+    END IF;
+
+    -- 2. Devolver el stock
     FOR item IN 
         SELECT product_id, quantity 
         FROM bill_items 
@@ -26,13 +33,9 @@ BEGIN
 
     -- 3. Marcar la factura como Retornada
     UPDATE bills
-    SET status = 'Returned %'
+    SET status = 'Returned'
     WHERE bill_id = v_bill_id;
 
-    RAISE NOTICE 'Returned amount and stock was updated %', v_bill_id;
+    RAISE NOTICE 'Returned amount and stock was updated. Bill id: %', v_bill_id;
 END;
 $$;
-	
-	
-	
-
